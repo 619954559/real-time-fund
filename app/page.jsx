@@ -13,9 +13,11 @@ import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import { isNumber, isString, isPlainObject } from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import Announcement from "./components/Announcement";
+import DcaInsightPanel from "./components/DcaInsightPanel";
 import EmptyStateCard from "./components/EmptyStateCard";
 import FundCard from "./components/FundCard";
 import GroupSummary from "./components/GroupSummary";
+import PersonalDashboard from "./components/PersonalDashboard";
 import {
   CloseIcon,
   EyeIcon,
@@ -192,6 +194,74 @@ function migrateDcaPlansToScoped(raw) {
     return raw;
   }
   return { [DCA_SCOPE_GLOBAL]: { ...raw } };
+}
+
+function finiteNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function getFundCurrentNav(fund) {
+  if (!fund) return null;
+  const estimated = Number(fund.estPricedCoverage) > 0.05 ? finiteNumber(fund.estGsz) : null;
+  return estimated ?? finiteNumber(fund.gsz) ?? finiteNumber(fund.dwjz);
+}
+
+function getCycleLabel(cycle) {
+  if (cycle === 'daily') return '每日';
+  if (cycle === 'weekly') return '每周';
+  if (cycle === 'biweekly') return '每两周';
+  if (cycle === 'monthly') return '每月';
+  return '未设置';
+}
+
+function getMonthlyFactor(cycle) {
+  if (cycle === 'daily') return 21;
+  if (cycle === 'weekly') return 4.33;
+  if (cycle === 'biweekly') return 2.17;
+  if (cycle === 'monthly') return 1;
+  return 0;
+}
+
+function isDcaDueOn(plan, dateObj) {
+  if (!plan || !dateObj?.isValid?.()) return false;
+  const cycle = plan.cycle;
+  if (cycle === 'daily') return dateObj.day() >= 1 && dateObj.day() <= 5;
+  if (cycle === 'weekly') {
+    const weeklyDay = finiteNumber(plan.weeklyDay);
+    return weeklyDay != null && dateObj.day() === weeklyDay;
+  }
+  if (cycle === 'biweekly') {
+    const weeklyDay = finiteNumber(plan.weeklyDay);
+    if (weeklyDay == null || dateObj.day() !== weeklyDay) return false;
+    const base = dayjs.tz(plan.firstDate || dateObj.format('YYYY-MM-DD'), TZ).startOf('day');
+    return dateObj.diff(base, 'day') % 14 === 0;
+  }
+  if (cycle === 'monthly') {
+    const monthlyDay = finiteNumber(plan.monthlyDay);
+    return monthlyDay != null && dateObj.date() === monthlyDay;
+  }
+  return false;
+}
+
+function getUpcomingDcaDates(plan, todayStr, days = 30) {
+  if (!plan?.enabled || !plan.firstDate) return [];
+  const first = dayjs.tz(plan.firstDate, TZ).startOf('day');
+  const today = dayjs.tz(todayStr, TZ).startOf('day');
+  if (!first.isValid() || !today.isValid()) return [];
+  const start = first.isAfter(today) ? first : today;
+  const end = today.add(days, 'day');
+  const dates = [];
+  let cursor = start;
+  while (!cursor.isAfter(end)) {
+    if (isDcaDueOn(plan, cursor)) dates.push(cursor.format('YYYY-MM-DD'));
+    cursor = cursor.add(1, 'day');
+  }
+  return dates;
+}
+
+function getTradeScopePredicate(activeGroupId) {
+  return (item) => (activeGroupId ? item?.groupId === activeGroupId : !item?.groupId);
 }
 
 function ScanButton({ onClick, disabled }) {
@@ -853,6 +923,11 @@ export default function HomePage() {
     return out;
   }, [transactions, activeGroupId]);
 
+  const pendingTradesForTab = useMemo(() => {
+    const inScope = getTradeScopePredicate(activeGroupId);
+    return (Array.isArray(pendingTrades) ? pendingTrades : []).filter(inScope);
+  }, [pendingTrades, activeGroupId]);
+
   // 过滤和排序后的基金列表
   const displayFunds = useMemo(
     () => {
@@ -1123,6 +1198,290 @@ export default function HomePage() {
       }),
     [displayFunds, holdingsForTab, isTradingDay, todayStr, getHoldingProfit, dcaPlansForTab, currentFundDailyEarnings],
   );
+
+  const fundByCode = useMemo(() => new Map(funds.map((f) => [f.code, f])), [funds]);
+
+  const portfolioSummary = useMemo(() => {
+    const calcForFunds = (list, scopedHoldings) => {
+      let marketValue = 0;
+      let principal = 0;
+      let totalProfit = 0;
+      let todayProfit = 0;
+      let holdingFundCount = 0;
+
+      list.forEach((fund) => {
+        const holding = scopedHoldings?.[fund.code];
+        if (!holding || !isNumber(holding.share) || holding.share <= 0) return;
+        holdingFundCount += 1;
+        const calc = getHoldingProfit(fund, holding);
+        const cost = isNumber(holding.cost) ? holding.cost * holding.share : null;
+        if (calc?.amount != null && Number.isFinite(calc.amount)) marketValue += calc.amount;
+        if (cost != null && Number.isFinite(cost)) principal += cost;
+        if (calc?.profitTotal != null && Number.isFinite(calc.profitTotal)) totalProfit += calc.profitTotal;
+        if (calc?.profitToday != null && Number.isFinite(calc.profitToday)) todayProfit += calc.profitToday;
+      });
+
+      return {
+        marketValue,
+        principal,
+        totalProfit,
+        todayProfit,
+        totalReturnRate: principal > 0 ? (totalProfit / principal) * 100 : null,
+        holdingFundCount,
+      };
+    };
+
+    const scopeLabel = activeGroupId
+      ? (groups.find((g) => g.id === activeGroupId)?.name || '当前分组')
+      : currentTab === 'fav'
+        ? '自选'
+        : '全部';
+
+    return {
+      ...calcForFunds(displayFunds, holdingsForTab),
+      scopeLabel,
+    };
+  }, [displayFunds, holdingsForTab, getHoldingProfit, activeGroupId, groups, currentTab]);
+
+  const groupPortfolioRows = useMemo(() => {
+    if (!Array.isArray(groups) || groups.length === 0) return [];
+    return groups.map((group) => {
+      const groupFunds = (group.codes || []).map((code) => fundByCode.get(code)).filter(Boolean);
+      const scopedHoldings = groupHoldings[group.id] || {};
+      let marketValue = 0;
+      let principal = 0;
+      let totalProfit = 0;
+      let holdingFundCount = 0;
+
+      groupFunds.forEach((fund) => {
+        const holding = scopedHoldings[fund.code];
+        if (!holding || !isNumber(holding.share) || holding.share <= 0) return;
+        holdingFundCount += 1;
+        const calc = getHoldingProfit(fund, holding);
+        const cost = isNumber(holding.cost) ? holding.cost * holding.share : null;
+        if (calc?.amount != null && Number.isFinite(calc.amount)) marketValue += calc.amount;
+        if (cost != null && Number.isFinite(cost)) principal += cost;
+        if (calc?.profitTotal != null && Number.isFinite(calc.profitTotal)) totalProfit += calc.profitTotal;
+      });
+
+      return {
+        id: group.id,
+        name: group.name,
+        marketValue,
+        principal,
+        totalProfit,
+        totalReturnRate: principal > 0 ? (totalProfit / principal) * 100 : null,
+        holdingFundCount,
+      };
+    }).filter((row) => row.holdingFundCount > 0 || row.marketValue > 0 || row.principal > 0);
+  }, [groups, fundByCode, groupHoldings, getHoldingProfit]);
+
+  const dcaSummary = useMemo(() => {
+    const scopeKey = activeGroupId || DCA_SCOPE_GLOBAL;
+    const scopeLabel = activeGroupId
+      ? (groups.find((g) => g.id === activeGroupId)?.name || '当前分组')
+      : currentTab === 'fav'
+        ? '自选'
+        : '全部';
+    const visibleCodes = new Set(displayFunds.map((f) => f.code));
+    const inScope = getTradeScopePredicate(activeGroupId);
+    const planBucket = dcaPlansForTab;
+    const scopedPending = pendingTrades.filter((t) =>
+      inScope(t) && t?.isDca && (!visibleCodes.size || visibleCodes.has(t.fundCode))
+    );
+    const rowsByCode = new Map();
+
+    const ensureRow = (code) => {
+      if (!code) return null;
+      if (!visibleCodes.has(code) && !activeGroupId && currentTab === 'fav') return null;
+      if (!rowsByCode.has(code)) {
+        rowsByCode.set(code, {
+          code,
+          key: `${scopeKey}_${code}`,
+          fundName: fundByCode.get(code)?.name || code,
+          plan: planBucket[code],
+          txs: [],
+          pending: [],
+        });
+      }
+      return rowsByCode.get(code);
+    };
+
+    Object.keys(planBucket || {}).forEach((code) => ensureRow(code));
+    Object.entries(transactions || {}).forEach(([code, list]) => {
+      if (!Array.isArray(list)) return;
+      const scoped = list.filter((t) => inScope(t));
+      if (!scoped.some((t) => t?.isDca)) return;
+      const row = ensureRow(code);
+      if (row) row.txs.push(...scoped);
+    });
+    scopedPending.forEach((item) => {
+      const row = ensureRow(item.fundCode);
+      if (row) row.pending.push(item);
+    });
+
+    let enabledPlanCount = 0;
+    let monthlyPlannedAmount = 0;
+    let next30DaysAmount = 0;
+    let executedPrincipal = 0;
+    let dcaCurrentValue = 0;
+    let pendingAmount = 0;
+    let pendingCount = 0;
+    const alerts = [];
+
+    const rows = [...rowsByCode.values()].map((row) => {
+      const fund = fundByCode.get(row.code);
+      const holding = holdingsForTab[row.code];
+      const plan = row.plan;
+      const amount = finiteNumber(plan?.amount) || 0;
+      const enabled = plan?.enabled === true;
+      const upcomingDates = enabled ? getUpcomingDcaDates(plan, todayStr, 30) : [];
+      const nextDate = upcomingDates[0] || null;
+      const planText = plan
+        ? `${getCycleLabel(plan.cycle)} ¥${amount.toFixed(2)}`
+        : '无启用计划';
+      const dcaBuys = row.txs.filter((t) => t?.isDca && t.type === 'buy');
+      const manualTrades = row.txs.filter((t) => !t?.isDca);
+      const principal = dcaBuys.reduce((sum, t) => sum + (finiteNumber(t.amount) || 0), 0);
+      const shares = dcaBuys.reduce((sum, t) => sum + (finiteNumber(t.share) || 0), 0);
+      const currentNav = getFundCurrentNav(fund);
+      const currentValue = currentNav != null ? shares * currentNav : null;
+      const profit = currentValue != null ? currentValue - principal : null;
+      const returnRate = principal > 0 && profit != null ? (profit / principal) * 100 : null;
+      const avgCost = shares > 0 ? principal / shares : null;
+      const pendingRowAmount = row.pending.reduce((sum, t) => sum + (finiteNumber(t.amount) || 0), 0);
+      const fullCalc = fund && holding ? getHoldingProfit(fund, holding) : null;
+      const fullPrincipal =
+        holding && isNumber(holding.cost) && isNumber(holding.share)
+          ? holding.cost * holding.share
+          : 0;
+      const fullReturnRate =
+        fullPrincipal > 0 && fullCalc?.profitTotal != null
+          ? (fullCalc.profitTotal / fullPrincipal) * 100
+          : null;
+      const mixed = dcaBuys.length > 0 && manualTrades.length > 0;
+
+      if (enabled) {
+        enabledPlanCount += 1;
+        monthlyPlannedAmount += amount * getMonthlyFactor(plan.cycle);
+        next30DaysAmount += amount * upcomingDates.length;
+      }
+      executedPrincipal += principal;
+      if (currentValue != null) dcaCurrentValue += currentValue;
+      pendingAmount += pendingRowAmount;
+      pendingCount += row.pending.length;
+
+      let statusText = '未开始';
+      let statusTone = '';
+      if (row.pending.length > 0) {
+        statusText = '待确认';
+        statusTone = 'pending';
+      } else if (enabled && dcaBuys.length === 0) {
+        statusText = '等待首次';
+        statusTone = 'info';
+      } else if (enabled) {
+        statusText = '运行中';
+        statusTone = 'active';
+      } else if (!enabled && dcaBuys.length > 0) {
+        statusText = '已暂停';
+        statusTone = 'paused';
+      }
+
+      const strategyBits = [];
+      if (avgCost != null && currentNav != null) {
+        strategyBits.push(currentNav >= avgCost ? '当前价高于定投均价' : '当前价低于定投均价');
+      }
+      if (returnRate != null && fullReturnRate != null) {
+        strategyBits.push(returnRate >= fullReturnRate ? '定投跑赢整体持仓' : '定投弱于整体持仓');
+      }
+      if (mixed) strategyBits.push('混合交易，收益为估算');
+
+      if (enabled && !holding) {
+        alerts.push({
+          key: `no_holding_${row.key}`,
+          level: 'warn',
+          title: '启用计划但无持仓',
+          message: `${row.fundName} 当前范围没有持仓记录，请确认是否仍需继续扣款。`,
+        });
+      }
+      if (row.pending.length > 0) {
+        alerts.push({
+          key: `pending_${row.key}`,
+          level: 'info',
+          title: '存在待确认定投',
+          message: `${row.fundName} 有 ${row.pending.length} 笔定投等待净值确认。`,
+        });
+      }
+      if (!enabled && dcaBuys.length > 0) {
+        alerts.push({
+          key: `paused_${row.key}`,
+          level: 'info',
+          title: '暂停计划仍有历史',
+          message: `${row.fundName} 已暂停，但历史定投收益仍会继续估算。`,
+        });
+      }
+      if (mixed) {
+        alerts.push({
+          key: `mixed_${row.key}`,
+          level: 'warn',
+          title: '混合交易收益为估算',
+          message: `${row.fundName} 同时存在手动交易和定投交易，暂不做卖出归因精算。`,
+        });
+      }
+
+      return {
+        ...row,
+        fund,
+        planText,
+        nextDate,
+        lastDate: plan?.lastDate || null,
+        statusText,
+        statusTone,
+        principal,
+        shares,
+        currentValue,
+        profit,
+        returnRate,
+        avgCostText: avgCost != null ? avgCost.toFixed(4) : '--',
+        executedCount: dcaBuys.length,
+        pendingCount: row.pending.length,
+        pendingAmount: pendingRowAmount,
+        isEstimated: mixed,
+        strategyText: strategyBits.join('；') || '暂无足够数据',
+      };
+    });
+
+    const dcaProfit = dcaCurrentValue - executedPrincipal;
+    return {
+      scopeLabel,
+      enabledPlanCount,
+      monthlyPlannedAmount,
+      next30DaysAmount,
+      executedPrincipal,
+      dcaCurrentValue,
+      dcaProfit,
+      dcaReturnRate: executedPrincipal > 0 ? (dcaProfit / executedPrincipal) * 100 : null,
+      pendingAmount,
+      pendingCount,
+      rows: rows.sort((a, b) => {
+        if ((a.plan?.enabled === true) !== (b.plan?.enabled === true)) return a.plan?.enabled === true ? -1 : 1;
+        return (b.principal || 0) - (a.principal || 0);
+      }),
+      alerts,
+    };
+  }, [
+    activeGroupId,
+    currentTab,
+    groups,
+    displayFunds,
+    dcaPlansForTab,
+    pendingTrades,
+    transactions,
+    fundByCode,
+    holdingsForTab,
+    todayStr,
+    getHoldingProfit,
+  ]);
 
   // 自动滚动选中 Tab 到可视区域
   useEffect(() => {
@@ -5748,6 +6107,25 @@ export default function HomePage() {
                   navbarHeight={navbarHeight}
                 />
 
+              <div className="personal-dashboard-stack" style={{ marginTop: 12, marginBottom: 12 }}>
+                <PersonalDashboard
+                  summary={portfolioSummary}
+                  groupRows={!activeGroupId && currentTab !== 'fav' ? groupPortfolioRows : []}
+                  currentScopeName={getGroupName()}
+                  masked={maskAmounts}
+                />
+                <DcaInsightPanel
+                  summary={dcaSummary}
+                  masked={maskAmounts}
+                  onOpenPlan={(row) => {
+                    if (row?.fund) setDcaModal({ open: true, fund: row.fund });
+                  }}
+                  onOpenHistory={(row) => {
+                    if (row?.fund) setHistoryModal({ open: true, fund: row.fund });
+                  }}
+                />
+              </div>
+
               <AnimatePresence mode="wait">
                 <motion.div
                   key={viewMode}
@@ -5819,6 +6197,7 @@ export default function HomePage() {
                                     collapsedTrends,
                                     collapsedEarnings,
                                     transactions: transactionsForTab,
+                                    pendingTrades: pendingTradesForTab,
                                     theme,
                                     isTradingDay,
                                     refreshing,
@@ -5916,6 +6295,7 @@ export default function HomePage() {
                             collapsedTrends,
                             collapsedEarnings,
                             transactions: transactionsForTab,
+                            pendingTrades: pendingTradesForTab,
                             theme,
                             isTradingDay,
                             refreshing,
@@ -5965,6 +6345,7 @@ export default function HomePage() {
                               collapsedTrends={collapsedTrends}
                               collapsedEarnings={collapsedEarnings}
                               transactions={transactionsForTab}
+                              pendingTrades={pendingTradesForTab}
                               theme={theme}
                               isTradingDay={isTradingDay}
                               refreshing={refreshing}

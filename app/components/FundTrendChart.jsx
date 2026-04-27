@@ -79,7 +79,7 @@ function getChartThemeColors(theme) {
   return CHART_COLORS[theme] || CHART_COLORS.dark;
 }
 
-export default function FundTrendChart({ code, isExpanded, onToggleExpand, transactions = [], theme = 'dark', hideHeader = false }) {
+export default function FundTrendChart({ code, isExpanded, onToggleExpand, transactions = [], pendingTransactions = [], theme = 'dark', hideHeader = false }) {
   const [range, setRange] = useState('3m');
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -164,6 +164,8 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
     const dateToIndex = new Map(data.map((d, i) => [d.date, i]));
     const buyPoints = new Array(data.length).fill(null);
     const sellPoints = new Array(data.length).fill(null);
+    const dcaBuyPoints = new Array(data.length).fill(null);
+    const pendingDcaPoints = new Array(data.length).fill(null);
 
     transactions.forEach(t => {
         // Simple date matching (assuming formats match)
@@ -171,11 +173,21 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
         const idx = dateToIndex.get(t.date);
         if (idx !== undefined) {
             const val = percentageData[idx];
-            if (t.type === 'buy') {
+            if (t.type === 'buy' && t.isDca) {
+                dcaBuyPoints[idx] = val;
+            } else if (t.type === 'buy') {
                 buyPoints[idx] = val;
             } else {
                 sellPoints[idx] = val;
             }
+        }
+    });
+
+    pendingTransactions.forEach(t => {
+        if (!t?.isDca) return;
+        const idx = dateToIndex.get(t.date);
+        if (idx !== undefined) {
+            pendingDcaPoints[idx] = percentageData[idx];
         }
     });
 
@@ -251,6 +263,7 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
           type: 'line', // Use line type with showLine: false to simulate scatter on Category scale
           label: '买入',
           isTradePoint: true,
+          tradeRole: 'buy',
           data: buyPoints,
           borderColor: '#ffffff',
           borderWidth: 1,
@@ -265,6 +278,7 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
           type: 'line',
           label: '卖出',
           isTradePoint: true,
+          tradeRole: 'sell',
           data: sellPoints,
           borderColor: '#ffffff',
           borderWidth: 1,
@@ -274,10 +288,40 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
           pointHoverRadius: 4,
           showLine: false,
           order: 1
+        },
+        {
+          type: 'line',
+          label: '定投买入',
+          isTradePoint: true,
+          tradeRole: 'dcaBuy',
+          data: dcaBuyPoints,
+          borderColor: '#ffffff',
+          borderWidth: 1,
+          backgroundColor: '#f59e0b',
+          pointStyle: 'triangle',
+          pointRadius: 3.5,
+          pointHoverRadius: 5,
+          showLine: false,
+          order: 1
+        },
+        {
+          type: 'line',
+          label: '待确认定投',
+          isTradePoint: true,
+          tradeRole: 'pendingDca',
+          data: pendingDcaPoints,
+          borderColor: '#f59e0b',
+          borderWidth: 1.5,
+          backgroundColor: 'rgba(245,158,11,0.18)',
+          pointStyle: 'rectRot',
+          pointRadius: 4,
+          pointHoverRadius: 5,
+          showLine: false,
+          order: 1
         }
       ]
     };
-  }, [data, transactions, lineColor, primaryColor, upColor, chartColors, theme, hiddenGrandSeries, percentageData, range]);
+  }, [data, transactions, pendingTransactions, lineColor, primaryColor, upColor, chartColors, hiddenGrandSeries, percentageData, range]);
 
   const options = useMemo(() => {
     const colors = getChartThemeColors(theme);
@@ -472,13 +516,25 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
         activeElements = chart.getActiveElements();
       }
 
-      const isBuyOrSellDataset = (ds) =>
-        !!ds && (ds.isTradePoint === true || ds.label === '买入' || ds.label === '卖出');
+      const isTradeDataset = (ds) => !!ds && ds.isTradePoint === true;
+      const tradeLabel = (role, fallback) => {
+        if (role === 'buy') return '买入';
+        if (role === 'sell') return '卖出';
+        if (role === 'dcaBuy') return '定投';
+        if (role === 'pendingDca') return '待定投';
+        return fallback || '';
+      };
+      const tradeColor = (role) => {
+        if (role === 'sell') return colors.danger;
+        if (role === 'dcaBuy' || role === 'pendingDca') return '#f59e0b';
+        return primaryColor;
+      };
 
       // 1. Draw default labels for first buy and sell points only when NOT focused/hovering
       // datasets 顺序是动态的：主线(0) + 对比线(若干) + 买入 + 卖出
-      const buyDatasetIndex = datasets.findIndex(ds => ds?.label === '买入' || (ds?.isTradePoint === true && ds?.label === '买入'));
-      const sellDatasetIndex = datasets.findIndex(ds => ds?.label === '卖出' || (ds?.isTradePoint === true && ds?.label === '卖出'));
+      const buyDatasetIndex = datasets.findIndex(ds => ds?.tradeRole === 'buy');
+      const sellDatasetIndex = datasets.findIndex(ds => ds?.tradeRole === 'sell');
+      const dcaDatasetIndex = datasets.findIndex(ds => ds?.tradeRole === 'dcaBuy');
 
       if (!activeElements?.length && buyDatasetIndex !== -1 && datasets[buyDatasetIndex]?.data) {
         const firstBuyIndex = datasets[buyDatasetIndex].data.findIndex(v => v !== null && v !== undefined);
@@ -496,6 +552,13 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
         const firstSellIndex = datasets[sellDatasetIndex].data.findIndex(v => v !== null && v !== undefined);
         if (firstSellIndex !== -1) {
           drawPointLabel(sellDatasetIndex, firstSellIndex, '卖出', '#f87171');
+        }
+      }
+
+      if (!activeElements?.length && dcaDatasetIndex !== -1 && datasets[dcaDatasetIndex]?.data) {
+        const firstDcaIndex = datasets[dcaDatasetIndex].data.findIndex(v => v !== null && v !== undefined);
+        if (firstDcaIndex !== -1) {
+          drawPointLabel(dcaDatasetIndex, firstDcaIndex, '定投', '#f59e0b');
         }
       }
 
@@ -567,22 +630,22 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
         }
 
         // Check for collision between Buy and Sell in active elements
-        const activeBuy = activeElements.find(e => datasets?.[e.datasetIndex]?.label === '买入');
-        const activeSell = activeElements.find(e => datasets?.[e.datasetIndex]?.label === '卖出');
+        const activeBuy = activeElements.find(e => datasets?.[e.datasetIndex]?.tradeRole === 'buy');
+        const activeSell = activeElements.find(e => datasets?.[e.datasetIndex]?.tradeRole === 'sell');
         const isCollision = activeBuy && activeSell && activeBuy.index === activeSell.index;
 
         // Iterate through active points，仅为买入/卖出绘制标签
         activeElements.forEach(element => {
           const dsIndex = element.datasetIndex;
           const ds = datasets?.[dsIndex];
-          if (!isBuyOrSellDataset(ds)) return;
+          if (!isTradeDataset(ds)) return;
 
-          const label = ds.label;
-          const bgColor = label === '买入' ? primaryColor : colors.danger;
+          const label = tradeLabel(ds.tradeRole, ds.label);
+          const bgColor = tradeColor(ds.tradeRole);
 
           // 如果买入/卖出在同一天，买入标签上移避免遮挡
           let yOffset = 0;
-          if (isCollision && label === '买入') {
+          if (isCollision && ds.tradeRole === 'buy') {
             yOffset = -20;
           }
 
@@ -597,6 +660,46 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
 
   const lastIndex = data.length > 0 ? data.length - 1 : null;
   const currentIndex = activeIndex != null && activeIndex < data.length ? activeIndex : lastIndex;
+  const activeTradeEvents = useMemo(() => {
+    if (currentIndex == null || !data[currentIndex]?.date) return [];
+    const activeDate = data[currentIndex].date;
+    const doneEvents = (Array.isArray(transactions) ? transactions : [])
+      .filter((item) => item?.date === activeDate)
+      .map((item) => ({
+        key: item.id || `${item.type}_${item.date}_${item.amount}`,
+        label: item.isDca ? '定投买入' : item.type === 'sell' ? '手动卖出' : '手动买入',
+        tone: item.isDca ? 'dca' : item.type === 'sell' ? 'sell' : 'buy',
+        date: item.date,
+        amount: item.amount,
+        share: item.share,
+        price: item.price,
+        fee: item.fee,
+      }));
+    const pendingEvents = (Array.isArray(pendingTransactions) ? pendingTransactions : [])
+      .filter((item) => item?.isDca && item?.date === activeDate)
+      .map((item) => ({
+        key: item.id || `pending_${item.date}_${item.amount}`,
+        label: '待确认定投',
+        tone: 'pending',
+        date: item.date,
+        amount: item.amount,
+        share: item.share,
+        price: item.price,
+        fee: item.fee,
+      }));
+    return [...doneEvents, ...pendingEvents];
+  }, [currentIndex, data, transactions, pendingTransactions]);
+
+  const formatTradeAmount = (event) => {
+    const amount = Number(event.amount);
+    const share = Number(event.share);
+    const price = Number(event.price);
+    const parts = [];
+    if (Number.isFinite(amount)) parts.push(`¥${amount.toFixed(2)}`);
+    if (Number.isFinite(share)) parts.push(`${share.toFixed(2)}份`);
+    if (Number.isFinite(price)) parts.push(`净值 ${price.toFixed(4)}`);
+    return parts.join(' · ') || '等待确认';
+  };
 
   const chartBlock = (
     <>
@@ -782,6 +885,17 @@ export default function FundTrendChart({ code, isExpanded, onToggleExpand, trans
           <Line ref={chartRef} data={chartData} options={options} plugins={plugins} />
         )}
       </div>
+
+      {activeTradeEvents.length > 0 && (
+        <div className="trade-event-strip">
+          {activeTradeEvents.map((event) => (
+            <div className={`trade-event-chip ${event.tone}`} key={event.key}>
+              <strong>{event.label}</strong>
+              <span>{event.date} · {formatTradeAmount(event)}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="trend-range-bar">
         {ranges.map(r => (

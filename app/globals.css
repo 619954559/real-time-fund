@@ -994,6 +994,365 @@ input[type="number"] {
   font-size: 12px;
 }
 
+.personal-dashboard-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.personal-dashboard,
+.dca-insight-panel {
+  padding: 14px;
+  border-radius: 12px;
+}
+
+.personal-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.personal-section-head h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.personal-section-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.personal-scope-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.personal-metric-grid,
+.dca-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.personal-metric-card,
+.dca-mini-stat {
+  min-width: 0;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+}
+
+.personal-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.personal-metric-label,
+.dca-mini-stat span,
+.personal-group-row span,
+.dca-stack-cell span,
+.dca-fund-cell span,
+.dca-footnote {
+  color: var(--muted);
+}
+
+.personal-metric-card strong,
+.dca-mini-stat strong {
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.personal-metric-card strong.up,
+.dca-mini-stat strong.up,
+.dca-table .up {
+  color: var(--danger);
+}
+
+.personal-metric-card strong.down,
+.dca-mini-stat strong.down,
+.dca-table .down {
+  color: var(--success);
+}
+
+.personal-metric-sub,
+.dca-mini-stat em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.personal-group-strip {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.personal-group-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.personal-group-row > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.personal-group-row > div:last-child {
+  text-align: right;
+}
+
+.personal-group-row strong {
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dca-mini-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dca-alert-list {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.dca-alert {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+
+.dca-alert.warn {
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  border-color: color-mix(in srgb, #f59e0b 36%, var(--border));
+}
+
+.dca-alert strong {
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.dca-alert span {
+  color: var(--muted);
+}
+
+.dca-empty-state {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text);
+}
+
+.dca-empty-state span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dca-table-wrap {
+  margin-top: 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.dca-table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.dca-table th,
+.dca-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  vertical-align: middle;
+}
+
+.dca-table th {
+  color: var(--muted);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+}
+
+.dca-table th:first-child,
+.dca-table td:first-child,
+.dca-table th:nth-child(2),
+.dca-table td:nth-child(2),
+.dca-table th:nth-child(3),
+.dca-table td:nth-child(3),
+.dca-table th:nth-child(7),
+.dca-table td:nth-child(7) {
+  text-align: left;
+}
+
+.dca-table tr:last-child td {
+  border-bottom: none;
+}
+
+.dca-fund-cell,
+.dca-stack-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dca-stack-cell.align-right {
+  align-items: flex-end;
+}
+
+.dca-fund-cell strong,
+.dca-stack-cell strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dca-status-pill,
+.dca-estimate-note {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dca-status-pill.active {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+
+.dca-status-pill.pending {
+  color: #f59e0b;
+  border-color: color-mix(in srgb, #f59e0b 45%, var(--border));
+}
+
+.dca-status-pill.paused {
+  color: var(--muted);
+}
+
+.dca-status-pill.info {
+  color: var(--primary);
+}
+
+.dca-estimate-note {
+  margin-left: 5px;
+  color: #f59e0b;
+}
+
+.dca-strategy-text {
+  max-width: 220px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.dca-row-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.dca-link-button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  height: 28px;
+  padding: 0 9px;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.dca-link-button:hover {
+  border-color: var(--primary);
+}
+
+.dca-footnote {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.trade-event-strip {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.trade-event-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  font-size: 11px;
+}
+
+.trade-event-chip strong {
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.trade-event-chip span {
+  color: var(--muted);
+}
+
+.trade-event-chip.buy {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+}
+
+.trade-event-chip.sell {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+}
+
+.trade-event-chip.dca,
+.trade-event-chip.pending {
+  border-color: color-mix(in srgb, #f59e0b 46%, var(--border));
+}
+
 @media (max-width: 640px) {
   .input {
     font-size: 16px;
@@ -1050,6 +1409,32 @@ input[type="number"] {
     padding: 2px 6px;
     font-size: 13px;
     width: fit-content;
+  }
+
+  .personal-section-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .personal-metric-grid,
+  .dca-mini-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .personal-metric-card strong,
+  .dca-mini-stat strong {
+    font-size: 15px;
+  }
+
+  .dca-alert {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .trade-event-chip {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .card .title {

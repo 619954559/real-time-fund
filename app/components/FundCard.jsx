@@ -61,6 +61,7 @@ export default function FundCard({
   collapsedTrends,
   collapsedEarnings,
   transactions,
+  pendingTrades,
   theme,
   isTradingDay,
   refreshing,
@@ -502,6 +503,7 @@ export default function FundCard({
               onToggleExpand={() => onToggleTrendCollapse?.(f.code)}
               // 未设置持仓金额时，不展示买入/卖出标记与标签
               transactions={profit ? (transactions?.[f.code] || []) : []}
+              pendingTransactions={profit ? (pendingTrades || []).filter((t) => t?.fundCode === f.code) : []}
               theme={theme}
               hideHeader
             />
@@ -574,6 +576,7 @@ export default function FundCard({
             onToggleExpand={() => onToggleTrendCollapse?.(f.code)}
             // 未设置持仓金额时，不展示买入/卖出标记与标签
             transactions={profit ? (transactions?.[f.code] || []) : []}
+            pendingTransactions={profit ? (pendingTrades || []).filter((t) => t?.fundCode === f.code) : []}
             theme={theme}
           />
           {hasHoldingAmount && (
